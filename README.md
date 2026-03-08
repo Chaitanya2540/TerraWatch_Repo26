@@ -272,7 +272,7 @@ The system is designed to run immediately while supporting production-grade upgr
 
 ## Testbench
 
-Required testing docs are in:
+Required testing docs are in-
 
 - `testbench/SETUP_AND_RUN.md`
 - `testbench/INFERENCE_TESTS.md`
