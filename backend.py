@@ -571,6 +571,42 @@ def rigid_llm_prompt(payload: LaymanSummaryRequest) -> str:
         f"Input payload: {payload.model_dump_json()}"
     )
 
+async def llm_layman_translation(payload: LaymanSummaryRequest) -> LaymanSummaryResponse:
+    """
+    LLM-powered layman summary using OpenAI GPT-4o-mini.
+    Reads OPENAI_API_KEY from environment; gracefully falls back to the
+    deterministic stub when the key is absent or the API call fails.
+    """
+    api_key = os.getenv("OPENAI_API_KEY")
+    if not api_key:
+        logger.info("OPENAI_API_KEY not set — using deterministic fallback.")
+        return llm_layman_translation_stub(payload)
+
+    prompt = rigid_llm_prompt(payload)
+
+    try:
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            resp = await client.post(
+                "https://api.openai.com/v1/chat/completions",
+                headers={
+                    "Authorization": f"Bearer {api_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "model": "gpt-4o-mini",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"},
+                    "temperature": 0.3,
+                    "max_tokens": 300,
+                },
+            )
+            resp.raise_for_status()
+            content = resp.json()["choices"][0]["message"]["content"]
+            data = json.loads(content)
+            return LaymanSummaryResponse(**data)
+    except Exception as exc:
+        logger.warning("LLM call failed (%s) — falling back to deterministic stub.", exc)
+        return llm_layman_translation_stub(payload)
 
 def llm_layman_translation_stub(payload: LaymanSummaryRequest) -> LaymanSummaryResponse:
     """
@@ -1563,7 +1599,7 @@ async def ws_live(websocket: WebSocket) -> None:
 @app.post("/api/layman_summary", response_model=LaymanSummaryResponse)
 async def api_layman_summary(req: LaymanSummaryRequest) -> LaymanSummaryResponse:
     try:
-        response = llm_layman_translation_stub(req)
+        response = await llm_layman_translation_stub(req)
     except ValidationError as exc:
         raise HTTPException(status_code=500, detail=f"Layman summary schema violation: {exc}")
 
